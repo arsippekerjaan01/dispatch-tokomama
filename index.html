@@ -58,6 +58,11 @@
           <span>Export Excel (.xlsx)</span>
         </button>
 
+        <button onclick="openTeamSyncModal()" class="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition cursor-pointer" title="Atur & Bagikan Link Live Sync ke Semua User">
+          <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+          <span>Sync &amp; Bagikan Tim</span>
+        </button>
+
         <button onclick="resetDefaultData()" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-rose-900/60 text-slate-300 hover:text-rose-200 border border-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer" title="Reset ke data awal TEMPLATE ROUTING.xlsx">
           <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
           <span class="hidden md:inline">Reset</span>
@@ -512,6 +517,51 @@
     </div>
   </div>
 
+  <!-- Modal Pengaturan & Berbagi Live Sync Multi-User -->
+  <div id="team-sync-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="p-1.5 rounded-lg bg-indigo-50 text-indigo-600"><i data-lucide="cloud" class="w-4 h-4"></i></span>
+          <h3 class="text-sm font-extrabold text-slate-900">Live Sync Multi-User (Semua Perangkat)</h3>
+        </div>
+        <button onclick="closeTeamSyncModal()" class="text-slate-400 hover:text-slate-700 cursor-pointer"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div id="sync-modal-status-box" class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+          <div class="font-bold text-slate-800" id="sync-modal-status-title">Status Koneksi: Memeriksa...</div>
+          <p class="text-slate-600 leading-relaxed" id="sync-modal-status-desc">
+            Setiap perubahan order, driver, akses toko (1/0), maupun status Done otomatis tersinkron ke semua user yang membuka dashboard ini.
+          </p>
+        </div>
+
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Kode Ruang Tim (Room ID)</label>
+          <input type="text" id="sync-room-id-input" value="dc-tangerang-utama" placeholder="contoh: dc-tangerang-utama" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+          <p class="text-[11px] text-slate-500 mt-1">Gunakan Kode Ruang yang sama agar semua admin, dispatcher, dan checker melihat papan kontrol yang identik.</p>
+        </div>
+
+        <div id="external-cloud-config-section" class="space-y-1.5">
+          <label class="block font-bold text-slate-700">Konfigurasi Server Cloud (Khusus GitHub Pages / Netlify)</label>
+          <textarea id="sync-firebase-config-input" rows="4" placeholder='Tempel objek konfigurasi JSON di sini, contoh: {"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' class="w-full border border-slate-300 rounded-lg p-2.5 text-[11px] font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+          <p class="text-[11px] text-slate-500">Jika dibuka di luar workspace ini (seperti GitHub Pages), cukup isi sekali lalu klik <strong>Salin Link Tim</strong> — semua anggota tim yang membuka link tersebut otomatis terhubung tanpa perlu setting ulang.</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+        <button onclick="copyTeamShareLink()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs cursor-pointer">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+          <span>Salin Link Tim</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <button onclick="closeTeamSyncModal()" class="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer">Tutup</button>
+          <button onclick="applyTeamSyncSettings()" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs cursor-pointer">Aktifkan Sync</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     // =========================================================================
     // MASTER DATA AWAL (100% DARI TEMPLATE ROUTING.xlsx)
@@ -522,7 +572,6 @@
     ];
 
     const ORIGIN_URL = "https://maps.app.goo.gl/ReVfSUynB3q2ptzg9";
-    const STORAGE_KEY = "delivery_control_tower_v4";
 
     const INITIAL_MASTER_TOKO = [
       { nama: "Adam Malik", asalUrl: ORIGIN_URL, tujuanUrl: "https://maps.app.goo.gl/9WPZY7YaPCaJvHXh6", jarak: 25, waktu: 75, prioritas: 0, allowed: [1,1,1,1,1,1,1,1,1,1] },
@@ -642,10 +691,12 @@
     let cloudSyncHandlers = null;
     let isApplyingRemoteUpdate = false;
     let cloudSaveTimer = null;
+    let activeRoomId = 'dc-tangerang-utama';
+    let externalCloudConfigObj = null;
 
     // BroadcastChannel untuk sinkronisasi instan antar-tab di perangkat yang sama
     const localTabChannel = (typeof BroadcastChannel !== 'undefined')
-      ? new BroadcastChannel('delivery_control_tower_channel_v4')
+      ? new BroadcastChannel('delivery_control_tower_channel_v5')
       : null;
 
     if (localTabChannel) {
@@ -655,6 +706,31 @@
         }
       };
     }
+
+    // Baca parameter URL jika user membuka link yang dibagikan tim (?room=...&cfg=...)
+    (function parseShareParamsFromUrl() {
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const roomParam = urlParams.get('room');
+        const cfgParam = urlParams.get('cfg');
+        if (roomParam && roomParam.trim()) {
+          activeRoomId = roomParam.trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+        }
+        if (cfgParam) {
+          const decoded = atob(decodeURIComponent(cfgParam));
+          const parsedCfg = JSON.parse(decoded);
+          if (parsedCfg && parsedCfg.apiKey && parsedCfg.projectId) {
+            externalCloudConfigObj = parsedCfg;
+            window.__ROUTING_CLOUD_CONFIG__ = {
+              firebaseConfig: parsedCfg,
+              appId: 'delivery-control-tower-prod'
+            };
+          }
+        }
+      } catch (e) {
+        console.warn('Parameter share link tidak valid:', e);
+      }
+    })();
 
     // =========================================================================
     // HELPER WAKTU, NOTIFIKASI & BADGE SYNC
@@ -751,11 +827,6 @@
 
     function saveStateToStorage() {
       const payload = collectCurrentState();
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-      } catch (e) {
-        console.warn('Gagal menyimpan ke localStorage:', e);
-      }
 
       if (!isApplyingRemoteUpdate && localTabChannel) {
         try {
@@ -767,7 +838,7 @@
         clearTimeout(cloudSaveTimer);
         cloudSaveTimer = setTimeout(() => {
           window.cloudSyncHandlers.pushState(payload);
-        }, 250);
+        }, 200);
       }
     }
     window.saveStateToStorage = saveStateToStorage;
@@ -802,12 +873,9 @@
             document.getElementById('dispatch-date').value = parsed.params.dispatchDate;
           }
         }
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
-        } catch (e) {}
         runAutoRouting(false);
         if (notifyRemote) {
-          showToast('Data diperbarui otomatis dari perangkat tim lain.');
+          showToast('Update real-time diterima dari perangkat tim lain!');
         }
       } finally {
         isApplyingRemoteUpdate = false;
@@ -815,30 +883,6 @@
     }
 
     function loadInitialState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.masterToko) && Array.isArray(parsed.masterDriver) && Array.isArray(parsed.orders)) {
-            masterToko = parsed.masterToko;
-            masterDriver = parsed.masterDriver;
-            orders = parsed.orders;
-            tripStatuses = parsed.tripStatuses || {};
-            if (parsed.params) {
-              if (parsed.params.maxCtn && document.getElementById('param-max-ctn')) document.getElementById('param-max-ctn').value = parsed.params.maxCtn;
-              if (parsed.params.firstLoading && document.getElementById('param-first-loading')) document.getElementById('param-first-loading').value = parsed.params.firstLoading;
-              if (parsed.params.loading && document.getElementById('param-loading')) document.getElementById('param-loading').value = parsed.params.loading;
-              if (parsed.params.docks && document.getElementById('param-docks')) document.getElementById('param-docks').value = parsed.params.docks;
-              if (parsed.params.unloading && document.getElementById('param-unloading')) document.getElementById('param-unloading').value = parsed.params.unloading;
-              if (parsed.params.dispatchDate && document.getElementById('dispatch-date')) document.getElementById('dispatch-date').value = parsed.params.dispatchDate;
-            }
-            return;
-          }
-        }
-      } catch (e) {
-        console.warn('Gagal membaca state lokal, memakai data awal:', e);
-      }
-
       masterToko = JSON.parse(JSON.stringify(INITIAL_MASTER_TOKO));
       masterDriver = JSON.parse(JSON.stringify(INITIAL_MASTER_DRIVER));
       orders = JSON.parse(JSON.stringify(INITIAL_ORDERS));
@@ -846,9 +890,6 @@
     }
 
     function resetDefaultData() {
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch (e) {}
       masterToko = JSON.parse(JSON.stringify(INITIAL_MASTER_TOKO));
       masterDriver = JSON.parse(JSON.stringify(INITIAL_MASTER_DRIVER));
       orders = JSON.parse(JSON.stringify(INITIAL_ORDERS));
@@ -861,7 +902,110 @@
       if (document.getElementById('dispatch-date')) document.getElementById('dispatch-date').value = '2026-12-04';
       saveStateToStorage();
       runAutoRouting(true);
-      showToast('Data dikembalikan ke template awal.');
+      showToast('Data dikembalikan ke template awal & disinkronkan ke tim.');
+    }
+
+    function openTeamSyncModal() {
+      const roomInput = document.getElementById('sync-room-id-input');
+      const cfgInput = document.getElementById('sync-firebase-config-input');
+      const statusTitle = document.getElementById('sync-modal-status-title');
+      const statusDesc = document.getElementById('sync-modal-status-desc');
+      const extSection = document.getElementById('external-cloud-config-section');
+
+      if (roomInput) roomInput.value = activeRoomId;
+      if (cfgInput && externalCloudConfigObj) {
+        cfgInput.value = JSON.stringify(externalCloudConfigObj);
+      }
+
+      const hasBuiltInCloud = (typeof __firebase_config !== 'undefined' && Boolean(__firebase_config));
+      if (extSection) {
+        extSection.style.display = hasBuiltInCloud ? 'none' : 'block';
+      }
+
+      const isConnected = Boolean(window.cloudSyncHandlers && typeof window.cloudSyncHandlers.pushState === 'function');
+      if (statusTitle && statusDesc) {
+        if (isConnected) {
+          statusTitle.textContent = `Status Koneksi: AKTIF (Ruang: ${activeRoomId})`;
+          statusTitle.className = 'font-bold text-emerald-700';
+          statusDesc.textContent = 'Semua user yang membuka halaman ini dengan Kode Ruang yang sama akan langsung melihat setiap perubahan secara otomatis.';
+        } else {
+          statusTitle.textContent = 'Status Koneksi: Menunggu Konfigurasi Server Cloud';
+          statusTitle.className = 'font-bold text-amber-700';
+          statusDesc.textContent = 'Masukkan konfigurasi proyek cloud di bawah agar link GitHub Pages / Netlify kamu bisa sinkron real-time antar HP dan laptop.';
+        }
+      }
+
+      const modal = document.getElementById('team-sync-modal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+      if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    }
+
+    function closeTeamSyncModal() {
+      const modal = document.getElementById('team-sync-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+
+    function applyTeamSyncSettings() {
+      const roomVal = (document.getElementById('sync-room-id-input')?.value || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+      if (roomVal) {
+        activeRoomId = roomVal;
+      }
+
+      const cfgRaw = (document.getElementById('sync-firebase-config-input')?.value || '').trim();
+      if (cfgRaw) {
+        try {
+          const normalizedJson = cfgRaw
+            .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+            .replace(/'/g, '"');
+          const parsedCfg = JSON.parse(normalizedJson);
+          if (!parsedCfg.apiKey || !parsedCfg.projectId) {
+            showToast('Format konfigurasi harus memiliki apiKey dan projectId.', true);
+            return;
+          }
+          externalCloudConfigObj = parsedCfg;
+          window.__ROUTING_CLOUD_CONFIG__ = {
+            firebaseConfig: parsedCfg,
+            appId: 'delivery-control-tower-prod'
+          };
+        } catch (err) {
+          showToast('Format JSON konfigurasi tidak valid. Periksa tanda kurung & kutip.', true);
+          return;
+        }
+      }
+
+      if (typeof window.restartCloudSync === 'function') {
+        window.restartCloudSync();
+      }
+      closeTeamSyncModal();
+      showToast(`Sinkronisasi tim diaktifkan untuk ruang "${activeRoomId}".`);
+    }
+
+    function copyTeamShareLink() {
+      const baseUrl = window.location.href.split('?')[0];
+      const params = new URLSearchParams();
+      params.set('room', activeRoomId);
+      if (externalCloudConfigObj) {
+        params.set('cfg', encodeURIComponent(btoa(JSON.stringify(externalCloudConfigObj))));
+      }
+      const shareUrl = `${baseUrl}?${params.toString()}`;
+
+      const tempInput = document.createElement('input');
+      tempInput.value = shareUrl;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      try {
+        document.execCommand('copy');
+        showToast('Link tim berhasil disalin! Bagikan ke WhatsApp/grup tim.');
+      } catch (e) {
+        showToast('Gagal menyalin otomatis. Salin URL dari address bar.', true);
+      }
+      document.body.removeChild(tempInput);
     }
 
     // =========================================================================
@@ -2163,11 +2307,12 @@
   </script>
 
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const clientSessionId = 'client-' + Math.random().toString(36).slice(2, 10);
+    let activeUnsubscribe = null;
 
     function resolveRuntimeCloudConfig() {
       if (typeof __firebase_config !== 'undefined' && __firebase_config) {
@@ -2189,22 +2334,29 @@
 
     async function initCloudSync() {
       try {
+        if (typeof activeUnsubscribe === 'function') {
+          activeUnsubscribe();
+          activeUnsubscribe = null;
+        }
+
         const runtimeCfg = resolveRuntimeCloudConfig();
         if (!runtimeCfg) {
           if (typeof updateSyncBadge === 'function') {
-            updateSyncBadge('offline', 'Mode Lokal');
+            updateSyncBadge('offline', 'Klik Sync Tim');
           }
           return;
         }
 
         const { firebaseConfig, appId, authToken } = runtimeCfg;
-        const app = initializeApp(firebaseConfig);
+        const appName = `routing-sync-${firebaseConfig.projectId || 'default'}`;
+        const existingApp = getApps().find(a => a.name === appName);
+        const app = existingApp || initializeApp(firebaseConfig, appName);
         const auth = getAuth(app);
         const db = getFirestore(app);
 
         if (authToken) {
           await signInWithCustomToken(auth, authToken);
-        } else {
+        } else if (!auth.currentUser) {
           await signInAnonymously(auth);
         }
 
@@ -2216,7 +2368,11 @@
           return;
         }
 
-        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'routing_state', 'active_plan');
+        const safeRoomDocId = (typeof activeRoomId === 'string' && activeRoomId.trim())
+          ? activeRoomId.trim().replace(/[^a-zA-Z0-9_-]/g, '-')
+          : 'dc-tangerang-utama';
+
+        const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'routing_state', safeRoomDocId);
 
         window.cloudSyncHandlers = {
           pushState: async (stateObj) => {
@@ -2227,7 +2383,7 @@
                 updatedAt: new Date().toISOString()
               }, { merge: true });
               if (typeof updateSyncBadge === 'function') {
-                updateSyncBadge('online', 'Live Sync Aktif');
+                updateSyncBadge('online', `Live Sync (${safeRoomDocId})`);
               }
             } catch (err) {
               console.warn('Gagal push ke cloud:', err);
@@ -2239,10 +2395,10 @@
         };
 
         if (typeof updateSyncBadge === 'function') {
-          updateSyncBadge('online', 'Live Sync Aktif');
+          updateSyncBadge('online', `Live Sync (${safeRoomDocId})`);
         }
 
-        onSnapshot(docRef, (snap) => {
+        activeUnsubscribe = onSnapshot(docRef, (snap) => {
           if (snap.exists()) {
             const data = snap.data();
             if (data && data.updatedBy !== clientSessionId && data.stateJson) {
@@ -2261,7 +2417,7 @@
         }, (err) => {
           console.warn('Listener cloud terputus:', err);
           if (typeof updateSyncBadge === 'function') {
-            updateSyncBadge('offline', 'Mode Lokal');
+            updateSyncBadge('error', 'Koneksi Terputus');
           }
         });
       } catch (err) {
@@ -2272,6 +2428,7 @@
       }
     }
 
+    window.restartCloudSync = initCloudSync;
     initCloudSync();
   </script>
 </body>
