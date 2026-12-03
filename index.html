@@ -692,7 +692,19 @@
     let isApplyingRemoteUpdate = false;
     let cloudSaveTimer = null;
     let activeRoomId = 'dc-tangerang-utama';
-    let externalCloudConfigObj = null;
+    let externalCloudConfigObj = {
+      apiKey: "AIzaSyD7B1WwYfuCVk5pheFj0sq8cqjhbNPyO6U",
+      authDomain: "dispatchtokomama.firebaseapp.com",
+      projectId: "dispatchtokomama",
+      storageBucket: "dispatchtokomama.firebasestorage.app",
+      messagingSenderId: "80278144385",
+      appId: "1:80278144385:web:25d85e0b1c6f180d7ed480",
+      measurementId: "G-VPX2D23KL1"
+    };
+    window.__ROUTING_CLOUD_CONFIG__ = {
+      firebaseConfig: externalCloudConfigObj,
+      appId: 'delivery-control-tower-prod'
+    };
 
     // BroadcastChannel untuk sinkronisasi instan antar-tab di perangkat yang sama
     const localTabChannel = (typeof BroadcastChannel !== 'undefined')
